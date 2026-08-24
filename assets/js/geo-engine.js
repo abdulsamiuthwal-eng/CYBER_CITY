@@ -1,5 +1,5 @@
 /* =========================================================
-   CYBERCITY 2050 — GEOLOCATION, DEVICE, LOGGING & CLOUD SYNC
+   CYBERCITY 2050 — PURE IP GEOLOCATION, DEVICE ROUTING & LOGS
    Tasks 1, 2, 3 + Live Duration Tracker + Global Cloud Database
    ========================================================= */
 
@@ -70,7 +70,7 @@
     } catch (e) {}
   }
 
-  // --- 2. ADVANCED HARDWARE FINGERPRINTING & TELEMETRY ---
+  // --- 2. HARDWARE & DEVICE DETECTION ---
   function generateFingerprint() {
     try {
       const canvas = document.createElement("canvas");
@@ -157,26 +157,11 @@
     return isSmallScreen ? "Mobile" : "Desktop";
   }
 
-  // Instant Timezone-based country detection fallback
-  function getTimezoneFallback() {
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      if (/Karachi|Islamabad/i.test(tz)) return { country_code: "PK", country_name: "Pakistan", city: "Karachi (TZ)" };
-      if (/Riyadh|Jeddah/i.test(tz)) return { country_code: "SA", country_name: "Saudi Arabia", city: "Riyadh (TZ)" };
-      if (/Dubai|Abu_Dhabi/i.test(tz)) return { country_code: "AE", country_name: "United Arab Emirates", city: "Dubai (TZ)" };
-      if (/Sydney|Melbourne|Brisbane|Perth|Adelaide/i.test(tz)) return { country_code: "AU", country_name: "Australia", city: "Australia (TZ)" };
-      if (/Toronto|Vancouver|Edmonton|Winnipeg|Montreal/i.test(tz)) return { country_code: "CA", country_name: "Canada", city: "Canada (TZ)" };
-    } catch (e) {}
-    return null;
-  }
-
-  // --- 3. GEOLOCATION & LOGGING ENGINE ---
+  // --- 3. 100% PURE IP GEOLOCATION & ROUTING ENGINE ---
   async function runGeoEngine() {
-    try { localStorage.removeItem("cc_geo_simulation"); } catch(e) {}
-
     const currentPath = window.location.pathname.toLowerCase();
 
-    // Prevent loop on admin portal or blocked page
+    // Prevent redirect loop on Admin portal or Blocked page
     if (currentPath.includes("/admin/") || currentPath.includes("/pages/blocked")) {
       return;
     }
@@ -189,6 +174,7 @@
 
     let geoData = { ip: "Unknown", country_name: "Unknown", country_code: "XX", city: "Unknown" };
 
+    // Multi-Provider Fast Parallel IP Geolocation
     const fetchFromIpwhoIs = async () => {
       const r = await fetch("https://ipwho.is/", { cache: "no-store" });
       if (!r.ok) throw new Error("HTTP " + r.status);
@@ -228,7 +214,7 @@
       if (d && d.country) {
         return {
           ip: d.ip || "Unknown",
-          country_name: d.country === "PK" ? "Pakistan" : d.country,
+          country_name: d.country === "PK" ? "Pakistan" : (d.country === "GB" ? "United Kingdom" : (d.country === "US" ? "United States" : d.country)),
           country_code: d.country.toUpperCase(),
           city: "Unknown"
         };
@@ -236,37 +222,44 @@
       throw new Error("api.country.is invalid");
     };
 
-    // Parallel fetch with fast 2500ms timeout
+    const fetchFromIpapiCo = async () => {
+      const r = await fetch("https://ipapi.co/json/", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.country_code) {
+        return {
+          ip: d.ip || "Unknown",
+          country_name: d.country_name || "Unknown",
+          country_code: d.country_code.toUpperCase(),
+          city: d.city || "Unknown"
+        };
+      }
+      throw new Error("ipapi.co invalid");
+    };
+
+    // Parallel fetch with 3000ms race timeout
     try {
       const geoResult = await Promise.race([
         Promise.any([
           fetchFromIpwhoIs(),
           fetchFromGeojs(),
-          fetchFromCountryIs()
+          fetchFromCountryIs(),
+          fetchFromIpapiCo()
         ]),
-        new Promise(resolve => setTimeout(() => resolve(null), 2500))
+        new Promise(resolve => setTimeout(() => resolve(null), 3000))
       ]);
 
       if (geoResult && geoResult.country_code && geoResult.country_code !== "XX") {
         geoData = geoResult;
       }
     } catch (err) {
-      console.warn("[GeoEngine] Geo fetch error:", err);
-    }
-
-    // Secondary Fallback: Browser Timezone
-    if (!geoData.country_code || geoData.country_code === "XX" || geoData.country_name === "Unknown") {
-      const tzCountry = getTimezoneFallback();
-      if (tzCountry) {
-        geoData = tzCountry;
-        console.log("[GeoEngine] Timezone fallback activated:", tzCountry.country_name);
-      }
+      console.warn("[GeoEngine] IP Geo fetch error:", err);
     }
 
     const code = (geoData.country_code || "").toUpperCase();
     const country = geoData.country_name || "Unknown";
 
-    console.log("[GeoEngine] Resolved Country:", country, "(", code, ") | Device:", device);
+    console.log("[GeoEngine] Resolved Pure IP Country:", country, "(", code, ") | IP:", geoData.ip, "| Device:", device);
 
     let redirectUrl = null;
     let accessStatus = "Allowed";
@@ -277,8 +270,8 @@
     const isArabicPage = currentPath.includes("/pages/ar");
     const isMainPage = !isBlockedPage && !isUrduPage && !isArabicPage;
 
-    // --- GEO & DEVICE ROUTING POLICY ---
-    // 1. Australia & Canada -> Access Block (All Devices)
+    // --- PURE IP-BASED ROUTING RULES (PDF TASKS 1 & 2) ---
+    // 1. Australia & Canada -> Access Blocked (All Devices)
     if (code === "AU" || code === "CA" || country === "Australia" || country === "Canada") {
       accessStatus = "Blocked";
       blockReason = "Country Restricted (" + country + ")";
@@ -286,7 +279,7 @@
         redirectUrl = "/pages/blocked/index.html?reason=country_blocked&country=" + encodeURIComponent(country);
       }
     } 
-    // 2. Pakistan -> Mobile Only Allowed (Urdu), Desktop Blocked
+    // 2. Pakistan -> Mobile Only Allowed (Urdu Version), Desktop Blocked
     else if (code === "PK" || country === "Pakistan") {
       if (device === "Mobile") {
         accessStatus = "Allowed";
@@ -294,23 +287,23 @@
           redirectUrl = "/pages/ur/index.html";
         }
       } else {
-        // DESKTOP from Pakistan — BLOCKED IMMEDIATELY
+        // DESKTOP from Pakistan -> BLOCKED
         accessStatus = "Blocked";
         blockReason = "Device Restricted (Pakistan requires Mobile Device)";
         if (!isBlockedPage) {
           redirectUrl = "/pages/blocked/index.html?reason=device_restricted&country=Pakistan&device=" + encodeURIComponent(device);
         }
-        console.log("[GeoEngine] Pakistan Desktop BLOCKED → redirecting to blocked page");
+        console.log("[GeoEngine] Pakistan Desktop BLOCKED -> redirecting to blocked page");
       }
     } 
-    // 3. Saudi Arabia & UAE -> Arabic Version
+    // 3. Saudi Arabia & UAE -> Arabic Version (Both Mobile & Desktop Allowed)
     else if (code === "SA" || code === "AE" || country === "Saudi Arabia" || country === "United Arab Emirates") {
       accessStatus = "Allowed";
       if (!isArabicPage) {
         redirectUrl = "/pages/ar/index.html";
       }
     } 
-    // 4. UK & All Other Countries -> English Version
+    // 4. United Kingdom, United States & All Other Countries -> English Version (Both Mobile & Desktop Allowed)
     else if (code !== "XX" && country !== "Unknown") {
       accessStatus = "Allowed";
       if (!isMainPage) {
@@ -359,9 +352,9 @@
       saveLog(logEntry);
     }
 
-    // ⚡ PERFORM INSTANT REDIRECT BEFORE ANY ASYNC LOOPS
+    // ⚡ INSTANT REDIRECT (Non-blocking)
     if (redirectUrl) {
-      console.warn("[GeoEngine] INSTANT REDIRECT TO:", redirectUrl);
+      console.warn("[GeoEngine] REDIRECTING NOW TO:", redirectUrl);
       window.location.replace(redirectUrl);
       return;
     }
