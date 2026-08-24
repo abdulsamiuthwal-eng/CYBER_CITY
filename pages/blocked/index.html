@@ -62,11 +62,9 @@
 
   <div style="background: #fef2f2; border: 1px solid #fca5a5; padding: 16px; border-radius: 12px; font-size: 0.88rem; color: #991b1b; text-align: left; margin-bottom: 24px;">
     <strong>Rule Enforced:</strong> <span id="rule-detail">Detecting restriction parameters...</span><br/>
-    <strong>Visitor IP:</strong> <span id="visitor-ip">Checking...</span><br/>
-    <strong>Logged Status:</strong> <span style="font-weight: 700;">Blocked (Logged to Access DB)</span>
+    <strong>Visitor IP:</strong> <span id="visitor-ip">Checking live connection...</span><br/>
+    <strong>Logged Status:</strong> <span style="font-weight: 700;">Live Monitored (Task 1 & 2 Security Policy)</span>
   </div>
-
-
 </div>
 
 <footer>
@@ -79,44 +77,154 @@
     const loader = document.getElementById('loader');
     if (loader) loader.style.display = 'none';
   }
-
-  // Safety fallback: Hide loader in max 500ms
   setTimeout(hideLoader, 500);
-
   window.addEventListener('load', hideLoader);
   document.addEventListener('DOMContentLoaded', hideLoader);
 
-  window.addEventListener('load', () => {
+  function getDeviceType() {
+    const ua = navigator.userAgent || "";
+    const isDesktopOS = /Windows NT|Macintosh|Mac OS X(?!.*Mobile)|Linux x86_64|X11/i.test(ua);
+    const isMobileDevice = /Android|iPhone|iPod|BlackBerry|IEMobile|Opera Mini|Mobile Safari|CriOS|webOS/i.test(ua);
+    if (isDesktopOS && !isMobileDevice) return "Desktop";
+    if (isMobileDevice) return "Mobile";
+    return (window.innerWidth && window.innerWidth <= 768) ? "Mobile" : "Desktop";
+  }
+
+  async function checkLiveAccessOnRefresh() {
     const urlParams = new URLSearchParams(window.location.search);
-    const reason = urlParams.get('reason');
-    const country = urlParams.get('country') || 'Restricted Region';
-    const device = urlParams.get('device') || 'Desktop';
+    const initialReason = urlParams.get('reason');
+    const initialCountry = urlParams.get('country') || 'Restricted Region';
+    const initialDevice = urlParams.get('device') || getDeviceType();
 
     const reasonEl = document.getElementById('reason-text');
     const ruleEl = document.getElementById('rule-detail');
+    const ipEl = document.getElementById('visitor-ip');
 
-    if (reason === 'device_restricted') {
-      if (reasonEl) reasonEl.textContent = 'CyberCity 2050 access from Pakistan is restricted to MOBILE DEVICES ONLY. You are accessing via a ' + device + '.';
+    // Initial placeholder while fetching live network
+    if (initialReason === 'device_restricted') {
+      if (reasonEl) reasonEl.textContent = 'CyberCity 2050 access from Pakistan is restricted to MOBILE DEVICES ONLY. You are accessing via a ' + initialDevice + '.';
       if (ruleEl) ruleEl.textContent = 'Task 2 — Pakistan Region Device Rule (Mobile Only Allowed)';
-    } else if (reason === 'country_blocked') {
-      if (reasonEl) reasonEl.textContent = 'Access to CyberCity 2050 is not available in ' + country + ' due to regional regulations.';
-      if (ruleEl) ruleEl.textContent = 'Task 1 — Geographic Restriction Rule (' + country + ' Blocked)';
-    } else {
-      if (ruleEl) ruleEl.textContent = 'Geographic or Device Restriction Enforced';
+    } else if (initialReason === 'country_blocked') {
+      if (reasonEl) reasonEl.textContent = 'Access to CyberCity 2050 is not available in ' + initialCountry + ' due to regional regulations.';
+      if (ruleEl) ruleEl.textContent = 'Task 1 — Geographic Restriction Rule (' + initialCountry + ' Blocked)';
     }
 
-    // Fetch real IP via ipwho.is (no VPN 403 blocks)
-    fetch('https://ipwho.is/').then(r => r.json()).then(data => {
-      const ipEl = document.getElementById('visitor-ip');
-      if (ipEl) ipEl.textContent = (data && data.success && data.ip) ? data.ip : 'Detecting...';
-    }).catch(() => {
-      fetch('https://ipapi.co/json/').then(r => r.json()).then(data => {
-        const ipEl = document.getElementById('visitor-ip');
-        if (ipEl) ipEl.textContent = data.ip || 'Detecting...';
-      }).catch(() => {});
-    });
-  });
+    const fetchFromIpwhoIs = async () => {
+      const r = await fetch("https://ipwho.is/", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.success === true && d.country_code) {
+        return {
+          ip: d.ip || "Unknown",
+          country_name: d.country || "Unknown",
+          country_code: d.country_code.toUpperCase(),
+          city: d.city || "Unknown"
+        };
+      }
+      throw new Error("ipwho.is invalid");
+    };
+
+    const fetchFromGeojs = async () => {
+      const r = await fetch("https://get.geojs.io/v1/ip/geo.json", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const raw = await r.json();
+      const d = Array.isArray(raw) ? raw[0] : raw;
+      if (d && (d.country_code || d.country)) {
+        const cCode = (d.country_code || d.country || "").toUpperCase();
+        return {
+          ip: d.ip || "Unknown",
+          country_name: d.country || cCode,
+          country_code: cCode,
+          city: d.city || "Unknown"
+        };
+      }
+      throw new Error("geojs.io invalid");
+    };
+
+    const fetchFromCountryIs = async () => {
+      const r = await fetch("https://api.country.is", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.country) {
+        return {
+          ip: d.ip || "Unknown",
+          country_name: d.country === "PK" ? "Pakistan" : (d.country === "GB" ? "United Kingdom" : (d.country === "US" ? "United States" : d.country)),
+          country_code: d.country.toUpperCase(),
+          city: "Unknown"
+        };
+      }
+      throw new Error("api.country.is invalid");
+    };
+
+    const fetchFromIpapiCo = async () => {
+      const r = await fetch("https://ipapi.co/json/", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const d = await r.json();
+      if (d && d.country_code) {
+        return {
+          ip: d.ip || "Unknown",
+          country_name: d.country_name || "Unknown",
+          country_code: d.country_code.toUpperCase(),
+          city: d.city || "Unknown"
+        };
+      }
+      throw new Error("ipapi.co invalid");
+    };
+
+    let geoData = { ip: "Unknown", country_name: "Unknown", country_code: "XX" };
+    try {
+      const geoResult = await Promise.race([
+        Promise.any([
+          fetchFromIpwhoIs(),
+          fetchFromGeojs(),
+          fetchFromCountryIs(),
+          fetchFromIpapiCo()
+        ]),
+        new Promise(resolve => setTimeout(() => resolve(null), 3000))
+      ]);
+      if (geoResult && geoResult.country_code && geoResult.country_code !== "XX") {
+        geoData = geoResult;
+      }
+    } catch(e) {}
+
+    const code = (geoData.country_code || "").toUpperCase();
+    const country = geoData.country_name || "Unknown";
+    const device = getDeviceType();
+
+    if (ipEl) ipEl.textContent = geoData.ip !== "Unknown" ? geoData.ip + " (" + country + ")" : "Live Connected";
+
+    // ⚡ LIVE AUTO-REDIRECT ON REFRESH IF REGION CHANGED TO ALLOWED
+    // 1. Australia & Canada -> Remains Blocked
+    if (code === "AU" || code === "CA" || country === "Australia" || country === "Canada") {
+      if (reasonEl) reasonEl.textContent = 'Access to CyberCity 2050 is not available in ' + country + ' due to regional regulations.';
+      if (ruleEl) ruleEl.textContent = 'Task 1 — Geographic Restriction Rule (' + country + ' Blocked)';
+    }
+    // 2. Pakistan
+    else if (code === "PK" || country === "Pakistan") {
+      if (device === "Mobile") {
+        // Pakistan Mobile is ALLOWED -> Auto redirect to Urdu version!
+        if (reasonEl) reasonEl.innerHTML = '<span style="color:#16a34a; font-weight:700;">✅ Pakistan Mobile Detected (Allowed). Redirecting to Urdu Portal...</span>';
+        setTimeout(() => { window.location.replace("../../pages/ur/index.html"); }, 400);
+      } else {
+        // Pakistan Desktop is BLOCKED
+        if (reasonEl) reasonEl.textContent = 'CyberCity 2050 access from Pakistan is restricted to MOBILE DEVICES ONLY. You are accessing via a Desktop.';
+        if (ruleEl) ruleEl.textContent = 'Task 2 — Pakistan Region Device Rule (Mobile Only Allowed)';
+      }
+    }
+    // 3. Saudi Arabia / UAE -> ALLOWED -> Auto redirect to Arabic version!
+    else if (code === "SA" || code === "AE" || country === "Saudi Arabia" || country === "United Arab Emirates") {
+      if (reasonEl) reasonEl.innerHTML = '<span style="color:#16a34a; font-weight:700;">✅ ' + country + ' Detected (Allowed). Redirecting to Arabic Portal...</span>';
+      setTimeout(() => { window.location.replace("../../pages/ar/index.html"); }, 400);
+    }
+    // 4. UK, USA, and All Other Allowed Countries -> ALLOWED -> Auto redirect to English portal!
+    else if (code !== "XX" && country !== "Unknown") {
+      if (reasonEl) reasonEl.innerHTML = '<span style="color:#16a34a; font-weight:700;">✅ ' + country + ' Detected (Allowed). Redirecting to CyberCity 2050...</span>';
+      setTimeout(() => { window.location.replace("../../index.html"); }, 400);
+    }
+  }
+
+  // Execute live check on page load & refresh
+  checkLiveAccessOnRefresh();
 </script>
-<script src="../../assets/js/geo-engine.js"></script>
 </body>
 </html>
