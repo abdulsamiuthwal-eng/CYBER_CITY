@@ -2,7 +2,6 @@
 
 ![CyberCity 2050](assets/images/hero-skyline.png)
 
-
 ## 🌐 Overview
 **CyberCity 2050** is an interactive, high-performance Smart City web application engineered with a Solarpunk aesthetic and integrated with an enterprise-grade **Client-Side Geo-Fencing, Hardware Telemetry Profiling, and Protected Admin Telemetry Portal**.
 
