@@ -1,4 +1,4 @@
-# CyberCity 2050 — Smart City & Telemetry Access Control System
+ # CyberCity 2050 — Smart City & Telemetry Access Control System
 
 ![CyberCity 2050](assets/images/hero-skyline.png)
 
